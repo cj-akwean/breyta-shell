@@ -12,6 +12,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows_core::{implement, Error, Ref, BOOL, GUID, PWSTR};
 
+use crate::converter;
 use crate::selection;
 use crate::util::{debug_log, to_pwstr};
 use crate::{guard, ActiveJob, LiveObject, CANONICAL_COMMAND_ID};
@@ -85,9 +86,8 @@ impl IExplorerCommand_Impl for ConvertToPdfCommand_Impl {
             let spawned = std::thread::Builder::new()
                 .name("breyta-convert".to_owned())
                 .spawn(move || {
-                    // Phase 4 replaces this body with Word COM automation.
                     let _job = job;
-                    debug_log(&format!("breyta: queued {}", path.display()));
+                    converter::run(&path);
                 });
 
             if spawned.is_err() {

@@ -17,9 +17,12 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod com;
 mod command;
+mod converter;
 pub mod paths;
 mod selection;
+mod shell_select;
 mod util;
 
 use core::ffi::c_void;
