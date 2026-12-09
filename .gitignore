@@ -1,0 +1,18 @@
+# Rust
+/target/
+
+# Build and packaging output
+/dist/
+/artifacts/
+
+# Signing material: never commit certificates or keys
+/certs/
+*.pfx
+*.cer
+*.pvk
+
+# Windows / IDE noise
+.vs/
+*.user
+*.suo
+Thumbs.db

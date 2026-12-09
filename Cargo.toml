@@ -1,0 +1,42 @@
+[package]
+name = "word2pdf-shell"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Silent Windows 11 Explorer command that converts a single Word document to PDF"
+authors = ["Breyta"]
+license = "MIT"
+repository = "https://github.com/breyta/breyta-shell"
+publish = false
+
+[lib]
+name = "word2pdf_shell"
+# cdylib: the shell extension DLL. rlib: lets unit and integration tests link it.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Pinned: 0.62.x is edition 2021 / MSRV 1.82. Newer lines require edition 2024.
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_SystemServices",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+] }
+windows-core = "=0.62.2"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+# catch_unwind in the COM boundary depends on unwinding.
+panic = "unwind"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
