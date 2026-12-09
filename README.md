@@ -8,9 +8,11 @@ Right-click a Word document in Explorer, choose **Convert to PDF**, and the
 finished PDF appears in the same folder and is selected for you. No window, no
 progress bar, no dialog, no toast.
 
-> **Status: Phase 0 (bootstrap).** The crate builds and the toolchain is wired
-> up, but the Explorer command is not implemented yet. See `full_plan.md` for
-> the phase-by-phase plan.
+> **Status: feature-complete, pending Windows validation.** The DLL, the
+> packaging scripts, and the documentation are in place. Everything that needs
+> Windows 11 with desktop Word (tests, packaging, E2E) is listed in
+> `docs/TESTING.md` and has not been run yet. See `full_plan.md` for the phase
+> history.
 
 ## Requirements
 
@@ -77,7 +79,18 @@ cargo check --target x86_64-pc-windows-msvc
 
 # tests and packaging need Windows
 cargo test
+.\scripts\build.ps1
 ```
 
 Full E2E (menu visibility, conversion fidelity, Explorer selection) requires a
-Windows 11 machine with desktop Word.
+Windows 11 machine with desktop Word. The complete checklist is in
+`docs/TESTING.md`.
+
+## Documentation
+
+| File | Contents |
+|---|---|
+| `docs/TESTING.md` | Automated checks and the manual E2E checklist |
+| `docs/SECURITY-AUDIT.md` | Privacy, security, and the 20-point compliance audit |
+| `THIRD_PARTY_NOTICES.md` | Dependency licences |
+| `full_plan.md` | Phase-by-phase implementation plan and progress log |
