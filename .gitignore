@@ -16,3 +16,8 @@
 *.user
 *.suo
 Thumbs.db
+
+# Local planning notes and agent tooling, never part of the crate.
+full_plan.md
+project_spec.md
+.agents/
