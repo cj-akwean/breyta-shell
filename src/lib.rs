@@ -16,6 +16,11 @@
 //! `S_OK` when no object, server lock, or active job remains.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+// MSVC emits LNK4104 ("export of symbol ... should be PRIVATE") for the two COM
+// entry points, because rustc exports them with /EXPORT instead of dllexport.
+// Both exports are mandatory for a COM in-proc server, so the warning is noise;
+// silencing it keeps `-D warnings` builds clean.
+#![allow(linker_messages)]
 
 mod com;
 mod command;

@@ -109,9 +109,10 @@ mod tests {
     }
 
     #[test]
-    fn rejects_directory_like_trailing_separator() {
-        assert!(!has_supported_extension(Path::new(
-            r"C:\Users\me\report.docx\"
-        )));
+    fn trailing_separator_does_not_hide_the_extension() {
+        // Path parsing trims trailing separators, so this helper still sees
+        // `.docx` for `report.docx/`. Real folders are excluded earlier by the
+        // SFGAO_FOLDER check in `single_document`.
+        assert!(has_supported_extension(Path::new("report.docx/")));
     }
 }
