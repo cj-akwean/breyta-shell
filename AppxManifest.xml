@@ -67,21 +67,24 @@
         <com:Extension Category="windows.comServer">
           <com:ComServer>
             <com:SurrogateServer DisplayName="Breyta Convert to PDF">
+              <!-- Both com:Class/@Id and desktop5:Verb/@Clsid use the bare
+                   GUID form; braces fail the manifest schema's pattern check. -->
               <com:Class
-                Id="{48342635-2425-407A-A39E-0D6D13B5FFD8}"
+                Id="48342635-2425-407A-A39E-0D6D13B5FFD8"
                 Path="word2pdf_shell.dll"
                 ThreadingModel="STA" />
             </com:SurrogateServer>
           </com:ComServer>
         </com:Extension>
 
-        <!-- Top-level Windows 11 context menu entry. -->
+        <!-- Top-level Windows 11 context menu entry. Type="*" means files;
+             the command still hides itself for anything but one Word doc. -->
         <desktop4:Extension Category="windows.fileExplorerContextMenus">
           <desktop4:FileExplorerContextMenus>
             <desktop5:ItemType Type="*">
               <desktop5:Verb
                 Id="BreytaConvertToPdf"
-                Clsid="{48342635-2425-407A-A39E-0D6D13B5FFD8}" />
+                Clsid="48342635-2425-407A-A39E-0D6D13B5FFD8" />
             </desktop5:ItemType>
           </desktop4:FileExplorerContextMenus>
         </desktop4:Extension>

@@ -8,6 +8,7 @@
       dist\app\word2pdf_shell.dll        external location payload
       dist\app\Assets\Logo.png
       dist\package\AppxManifest.xml      manifest only (sparse package)
+      dist\package\Assets\Logo.png       package logo referenced by the manifest
       dist\Breyta.Shell.msix             signed package
 
     The first run creates a development code-signing certificate (CN=Breyta),
@@ -156,6 +157,11 @@ New-Item -ItemType Directory -Path $packageDir -Force | Out-Null
 Copy-Item -LiteralPath $builtDll -Destination $appDir
 Copy-Item -LiteralPath (Join-Path $root "Assets\Logo.png") -Destination (Join-Path $appDir "Assets\Logo.png")
 Copy-Item -LiteralPath (Join-Path $root "AppxManifest.xml") -Destination (Join-Path $packageDir "AppxManifest.xml")
+
+# The manifest references the logo by package-relative path, so the package
+# needs its own copy even though the binaries stay in the external location.
+New-Item -ItemType Directory -Path (Join-Path $packageDir "Assets") -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $root "Assets\Logo.png") -Destination (Join-Path $packageDir "Assets\Logo.png")
 
 if (-not (Test-Path -LiteralPath $certDir)) {
     New-Item -ItemType Directory -Path $certDir -Force | Out-Null
