@@ -61,11 +61,14 @@ matching `-Unregister` path.
 `dllhost.exe` (`SurrogateServer`). It requests no elevated privileges and
 installs per-user with no administrator prompt.
 
-**Signing.** Development builds use a self-signed certificate trusted in
-`CurrentUser\TrustedPeople` (sideloading) and `CurrentUser\Root` (so the chain
-verifies). Public distribution requires a certificate from a public CA whose
-subject matches the manifest publisher, plus RFC 3161 timestamping (see
-`scripts/build.ps1`).
+**Signing.** Development builds use a self-signed certificate: private key in
+`CurrentUser\My`, chain anchor in `CurrentUser\Root` (so `signtool verify`
+passes), and machine-wide trust in `LocalMachine\TrustedPeople` (so the AppX
+Deployment Service, which runs as SYSTEM and ignores per-user stores, accepts the
+package). Adding that machine trust is the one administrator prompt in the whole
+install; removing it is the one in uninstall. Public distribution requires a
+certificate from a public CA whose subject matches the manifest publisher, plus
+RFC 3161 timestamping (see `scripts/build.ps1`).
 
 ## Known limitations
 

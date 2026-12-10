@@ -46,6 +46,13 @@ external DLL path must all line up.
 .\scripts\install.ps1 -RestartExplorer
 ```
 
+`install.ps1` asks for administrator approval once, to trust the development
+signing certificate in `LocalMachine\TrustedPeople`. Without that the AppX
+Deployment Service rejects the package with `0x800B0109`, because it runs as
+SYSTEM and cannot see per-user certificate stores. If the prompt is declined,
+import `certs\breyta-dev.cer` into `Local Machine → Trusted People` with
+`certlm.msc` and re-run the script.
+
 Check the menu matrix on a folder with test files:
 
 | Selection | Expected |
@@ -144,7 +151,7 @@ After a successful conversion:
 | `install.ps1` again (same version) | Reinstalls cleanly; no duplicate menu entries |
 | `build.ps1` after bumping the version, then `install.ps1` | Upgrade succeeds; menu still works |
 | `uninstall.ps1` | Package removed; menu entry gone after Explorer restart |
-| `uninstall.ps1 -RemoveCertificate` | `CN=Breyta` removed from `CurrentUser\My`, `TrustedPeople` and `Root` |
+| `uninstall.ps1 -RemoveCertificate` | `CN=Breyta` removed from `CurrentUser\My`, `TrustedPeople`, `Root` and `LocalMachine\TrustedPeople` (one admin prompt) |
 | After uninstall | Existing PDFs and Word documents untouched |
 
 ## 8. Concurrency

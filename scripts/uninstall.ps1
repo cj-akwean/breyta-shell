@@ -56,6 +56,37 @@ if ($RemoveCertificate) {
             Remove-Item -LiteralPath $certificate.PSPath -Force
         }
     }
+
+    # install.ps1 trusts the certificate for the machine so the AppX Deployment
+    # Service accepts the package; removing it needs administrator approval.
+    $machineCertificates = @(
+        Get-ChildItem "Cert:\LocalMachine\TrustedPeople" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Subject -eq $publisherSubject }
+    )
+    if ($machineCertificates.Count -gt 0) {
+        $thumbprints = ($machineCertificates | ForEach-Object { $_.Thumbprint }) -join "', '"
+        $helper = Join-Path ([System.IO.Path]::GetTempPath()) "breyta-untrust-certificate.ps1"
+        $helperBody = "foreach (`$thumbprint in @('$thumbprints')) { " +
+            "Get-ChildItem 'Cert:\LocalMachine\TrustedPeople' | " +
+            "Where-Object { `$_.Thumbprint -eq `$thumbprint } | Remove-Item -Force }"
+        Set-Content -LiteralPath $helper -Value $helperBody -Encoding UTF8
+
+        Write-Host "Removing the machine-level certificate trust (administrator approval needed)..."
+        try {
+            $process = Start-Process -FilePath "powershell.exe" -Verb RunAs -Wait -PassThru -ArgumentList @(
+                "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$helper`""
+            )
+            if ($process.ExitCode -ne 0) {
+                Write-Warning "Removing the machine trust failed with exit code $($process.ExitCode). Delete '$publisherSubject' from 'Local Machine\Trusted People' with certlm.msc."
+            }
+        }
+        catch {
+            Write-Warning "Removing the machine trust needs administrator approval. Delete '$publisherSubject' from 'Local Machine\Trusted People' with certlm.msc. Details: $($_.Exception.Message)"
+        }
+        finally {
+            Remove-Item -LiteralPath $helper -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 $remaining = Get-AppxPackage -Name $packageName -ErrorAction SilentlyContinue

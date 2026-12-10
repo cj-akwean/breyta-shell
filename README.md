@@ -38,23 +38,26 @@ progress bar, no dialog, no toast.
 ## Install and uninstall
 
 ```powershell
-# from an elevated-free, normal PowerShell in the repo root
+# from a normal PowerShell in the repo root; one UAC prompt the first time
 .\scripts\install.ps1
 
 # remove everything again
 .\scripts\uninstall.ps1
 ```
 
-Installation is per-user: no administrator rights, no machine-wide registry
-keys. See `docs/TESTING.md` for the manual verification checklist.
+Installation is per-user: no machine-wide registry keys, and nothing runs as
+administrator. The only elevation is a single approval when `install.ps1` adds
+the development certificate to the machine trust store — the AppX Deployment
+Service runs as SYSTEM and cannot see per-user trust. See `docs/TESTING.md` for
+the manual verification checklist.
 
 ### Development signing
 
-Development builds are signed with a self-signed certificate that is trusted
-only in your own `CurrentUser` stores (`TrustedPeople` for sideloading, `Root` so
-the chain verifies). Windows will not warn, but the certificate is **not** a
-substitute for a real code-signing certificate. Public distribution requires a
-certificate from a trusted CA.
+Development builds are signed with a self-signed certificate. It lives in your
+`CurrentUser` stores (`My` for the private key, `Root` so `signtool` can build a
+chain) and is trusted machine-wide in `LocalMachine\TrustedPeople` so packages
+install. It is **not** a substitute for a real code-signing certificate; public
+distribution requires one from a trusted CA.
 
 ## Privacy
 
