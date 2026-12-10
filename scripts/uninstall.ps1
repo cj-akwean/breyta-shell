@@ -9,7 +9,7 @@
 
 .PARAMETER RemoveCertificate
     Also deletes the development signing certificate (CN=Breyta) from
-    CurrentUser\My and CurrentUser\TrustedPeople.
+    CurrentUser\My, CurrentUser\TrustedPeople and CurrentUser\Root.
 
 .PARAMETER RestartExplorer
     Restart Explorer at the end so the menu entry disappears immediately.
@@ -47,7 +47,7 @@ if (Test-Path -LiteralPath $installRoot) {
 }
 
 if ($RemoveCertificate) {
-    foreach ($store in @("My", "TrustedPeople")) {
+    foreach ($store in @("My", "TrustedPeople", "Root")) {
         $certificates = Get-ChildItem "Cert:\CurrentUser\$store" |
             Where-Object { $_.Subject -eq $publisherSubject }
 

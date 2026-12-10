@@ -51,9 +51,10 @@ keys. See `docs/TESTING.md` for the manual verification checklist.
 ### Development signing
 
 Development builds are signed with a self-signed certificate that is trusted
-only in your own `CurrentUser\TrustedPeople` store. Windows will not warn, but
-the certificate is **not** a substitute for a real code-signing certificate.
-Public distribution requires a certificate from a trusted CA.
+only in your own `CurrentUser` stores (`TrustedPeople` for sideloading, `Root` so
+the chain verifies). Windows will not warn, but the certificate is **not** a
+substitute for a real code-signing certificate. Public distribution requires a
+certificate from a trusted CA.
 
 ## Privacy
 

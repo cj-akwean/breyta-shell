@@ -83,11 +83,31 @@ function Get-SdkTool {
     return (Join-Path $candidates[-1].FullName "x64\$Name")
 }
 
+function Test-CertificateIsAuthority {
+    <#
+        True when the certificate carries the basic constraint CA=true. A MSIX
+        signing certificate has to be a self-signed authority: without the
+        constraint it can still sign, but no chain ever reaches a trusted root,
+        so both `signtool verify` and `Add-AppxPackage` reject the result.
+    #>
+    param([System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate)
+
+    $constraints = $Certificate.Extensions |
+        Where-Object { $_ -is [System.Security.Cryptography.X509Certificates.X509BasicConstraintsExtension] } |
+        Select-Object -First 1
+
+    return ($null -ne $constraints) -and $constraints.CertificateAuthority
+}
+
 function Get-OrCreateSigningCertificate {
     param([string]$Subject)
 
     $existing = Get-ChildItem Cert:\CurrentUser\My |
-        Where-Object { $_.Subject -eq $Subject -and $_.HasPrivateKey } |
+        Where-Object {
+            $_.Subject -eq $Subject -and
+            $_.HasPrivateKey -and
+            (Test-CertificateIsAuthority -Certificate $_)
+        } |
         Sort-Object -Property NotAfter -Descending |
         Select-Object -First 1
 
@@ -97,27 +117,48 @@ function Get-OrCreateSigningCertificate {
 
     Write-Host "Creating development code-signing certificate ($Subject)..."
     $created = New-SelfSignedCertificate `
-        -Type CodeSigningCert `
+        -Type Custom `
         -Subject $Subject `
         -KeyUsage DigitalSignature `
         -KeyExportPolicy Exportable `
         -FriendlyName "Breyta Shell development signing" `
-        -CertStoreLocation Cert:\CurrentUser\My
+        -CertStoreLocation Cert:\CurrentUser\My `
+        -TextExtension @(
+            "2.5.29.37={text}1.3.6.1.5.5.7.3.3",
+            "2.5.29.19={text}"
+        )
 
     return $created
 }
 
 function Trust-Certificate {
+    <#
+        Sideloading needs the certificate in TrustedPeople; building a chain for
+        `signtool verify` needs the self-signed certificate in Root as well.
+    #>
     param([System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate)
 
-    $alreadyTrusted = Get-ChildItem Cert:\CurrentUser\TrustedPeople |
-        Where-Object { $_.Thumbprint -eq $Certificate.Thumbprint } |
-        Select-Object -First 1
+    $imported = $false
 
-    if ($null -eq $alreadyTrusted) {
-        Export-Certificate -Cert $Certificate -FilePath $cerPath -Force | Out-Null
-        Import-Certificate -FilePath $cerPath -CertStoreLocation Cert:\CurrentUser\TrustedPeople | Out-Null
-        Write-Host "Trusted the development certificate for the current user."
+    # Rewrite the .cer every run: the store may still hold the export of an
+    # earlier development certificate, and importing stale bytes would trust the
+    # wrong key.
+    Export-Certificate -Cert $Certificate -FilePath $cerPath -Force | Out-Null
+
+    foreach ($store in @("TrustedPeople", "Root")) {
+        $alreadyThere = Get-ChildItem "Cert:\CurrentUser\$store" |
+            Where-Object { $_.Thumbprint -eq $Certificate.Thumbprint } |
+            Select-Object -First 1
+        if ($null -ne $alreadyThere) {
+            continue
+        }
+
+        Import-Certificate -FilePath $cerPath -CertStoreLocation "Cert:\CurrentUser\$store" | Out-Null
+        $imported = $true
+    }
+
+    if ($imported) {
+        Write-Host "Trusted the development certificate for the current user (TrustedPeople, Root)."
     }
 }
 
@@ -190,7 +231,10 @@ else {
 
     & $signTool verify /pa $msixPath
     if ($LASTEXITCODE -ne 0) {
-        throw "The produced package did not verify."
+        throw ("The produced package did not verify. The development certificate is in " +
+               "CurrentUser\My, TrustedPeople and Root; if the chain still fails, open " +
+               "certlm.msc, confirm CN=Breyta is in 'Trusted Root Certification " +
+               "Authorities', and run the build again.")
     }
 }
 

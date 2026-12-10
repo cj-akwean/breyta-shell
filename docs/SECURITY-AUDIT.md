@@ -62,9 +62,10 @@ matching `-Unregister` path.
 installs per-user with no administrator prompt.
 
 **Signing.** Development builds use a self-signed certificate trusted in
-`CurrentUser\TrustedPeople`. Public distribution requires a certificate from a
-public CA whose subject matches the manifest publisher, plus RFC 3161
-timestamping (see `scripts/build.ps1`).
+`CurrentUser\TrustedPeople` (sideloading) and `CurrentUser\Root` (so the chain
+verifies). Public distribution requires a certificate from a public CA whose
+subject matches the manifest publisher, plus RFC 3161 timestamping (see
+`scripts/build.ps1`).
 
 ## Known limitations
 

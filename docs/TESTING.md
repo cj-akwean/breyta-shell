@@ -144,7 +144,7 @@ After a successful conversion:
 | `install.ps1` again (same version) | Reinstalls cleanly; no duplicate menu entries |
 | `build.ps1` after bumping the version, then `install.ps1` | Upgrade succeeds; menu still works |
 | `uninstall.ps1` | Package removed; menu entry gone after Explorer restart |
-| `uninstall.ps1 -RemoveCertificate` | `CN=Breyta` removed from `CurrentUser\My` and `TrustedPeople` |
+| `uninstall.ps1 -RemoveCertificate` | `CN=Breyta` removed from `CurrentUser\My`, `TrustedPeople` and `Root` |
 | After uninstall | Existing PDFs and Word documents untouched |
 
 ## 8. Concurrency
