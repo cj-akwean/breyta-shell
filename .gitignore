@@ -5,6 +5,10 @@
 /dist/
 /artifacts/
 
+# Release bundle output
+/BreytaShell-Release/
+/BreytaShell-Release.zip
+
 # Signing material: never commit certificates or keys
 /certs/
 *.pfx

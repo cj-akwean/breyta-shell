@@ -47,11 +47,12 @@ external DLL path must all line up.
 ```
 
 `install.ps1` asks for administrator approval once, to trust the development
-signing certificate in `LocalMachine\TrustedPeople`. Without that the AppX
-Deployment Service rejects the package with `0x800B0109`, because it runs as
-SYSTEM and cannot see per-user certificate stores. If the prompt is declined,
-import `certs\breyta-dev.cer` into `Local Machine → Trusted People` with
-`certlm.msc` and re-run the script.
+signing certificate in `LocalMachine\TrustedPeople` (self-signed builds only; a
+CA-signed package skips the prompt). Without that the AppX Deployment Service
+rejects the package with `0x800B0109`, because it runs as SYSTEM and cannot see
+per-user certificate stores. If the prompt is declined, import
+`certs\breyta-dev.cer` into `Local Machine → Trusted People` with `certlm.msc`
+and re-run the script.
 
 Check the menu matrix on a folder with test files:
 
@@ -75,6 +76,41 @@ If the entry never appears:
 3. Restart Explorer, then sign out and back in.
 4. Check `Event Viewer → Applications and Services Logs → Microsoft → Windows →
    AppXDeployment-Server` for manifest errors.
+
+### Release bundle
+
+```powershell
+.\scripts\build.ps1 -Bundle
+```
+
+Expected in `BreytaShell-Release\`:
+
+- `Breyta.Shell.msix`, `app\word2pdf_shell.dll`, `app\Assets\Logo.png`
+- `certs\breyta-dev.cer` (public only)
+- `install.ps1`, `uninstall.ps1`, `Install-BreytaShell.cmd`
+- `README.txt`, `SECURITY.md`, `SECURITY-AUDIT.md`, `LICENSE.txt`,
+  `THIRD_PARTY_NOTICES.txt`, `SHA256SUMS.txt`
+
+Checks:
+
+- `Get-ChildItem -Recurse -Include *.pfx,*.pvk,*.key,*.pem` returns nothing.
+- `Get-FileHash` for the MSIX matches the first line of `SHA256SUMS.txt`.
+- Copy the folder outside the repo and run `Install-BreytaShell.cmd`; the menu
+  works after the one Explorer restart.
+- `README.txt` thumbprint equals
+  `(Get-PfxCertificate .\certs\breyta-dev.cer).Thumbprint`.
+
+### Signing matrix
+
+| Build | Expected |
+|---|---|
+| `build.ps1` (no parameters) | self-signed `CN=Breyta`, no timestamp, bundle installs |
+| `-CertificateThumbprint <thumb>` | signs with that cert; no machine trust prompt on install |
+| `-PfxPath ... -PfxPassword ...` | signs from PFX; PFX never appears in `dist\` or the bundle |
+| `-TimestampUrl <url>` | `signtool` uses `/tr`; signature carries a timestamp |
+| `-NoTimestamp` | no timestamp |
+| certificate subject != `CN=Breyta` | fails before MakeAppx with a publisher message |
+| `-Bundle -SkipSign` | fails |
 
 ## 3. Conversion matrix
 
@@ -147,14 +183,39 @@ After a successful conversion:
 
 | Step | Expected |
 |---|---|
-| `install.ps1` on a fresh profile | Succeeds without administrator rights |
+| `install.ps1` on a fresh profile | Succeeds with exactly one UAC prompt (self-signed); CA-signed builds need none |
 | `install.ps1` again (same version) | Reinstalls cleanly; no duplicate menu entries |
 | `build.ps1` after bumping the version, then `install.ps1` | Upgrade succeeds; menu still works |
 | `uninstall.ps1` | Package removed; menu entry gone after Explorer restart |
-| `uninstall.ps1 -RemoveCertificate` | `CN=Breyta` removed from `CurrentUser\My`, `TrustedPeople`, `Root` and `LocalMachine\TrustedPeople` (one admin prompt) |
+| `uninstall.ps1 -RemoveCertificate` | `CN=Breyta` removed from `CurrentUser\My`, `TrustedPeople`, `Root` and `LocalMachine\My`, `TrustedPeople`, `Root` (one admin prompt) |
+| `install.ps1` from the repo | Uses `dist\app`, `dist\Breyta.Shell.msix`, `certs\` |
+| `install.ps1` from a bundle | Uses `app\`, `Breyta.Shell.msix`, `certs\` next to the script |
+| stale `certs\breyta-dev.cer` | Installer refuses with a thumbprint mismatch |
+| CA-signed package without `breyta-dev.cer` | Installer skips trust import; chain must be trusted |
+| UAC declined during uninstall | Non-zero exit; verification lists remaining thumbprints and `certlm.msc` steps |
+| `uninstall.ps1` with a locked DLL | Retries, quarantines, reports the exact leftover |
+| `uninstall.ps1 -RestartExplorer` | Releases dllhost, deletes payload, menu gone |
+| After any uninstall | `Get-AppxPackage` empty, `%LOCALAPPDATA%\Breyta.Shell` absent, HKCU CLSID absent |
 | After uninstall | Existing PDFs and Word documents untouched |
 
-## 8. Concurrency
+## 8. Uninstall verification
+
+```powershell
+.\scripts\uninstall.ps1 -RemoveCertificate -RestartExplorer
+
+Get-AppxPackage -Name Breyta.Shell
+Test-Path "$env:LOCALAPPDATA\Breyta.Shell"
+Test-Path "HKCU:\Software\Classes\CLSID\{48342635-2425-407A-A39E-0D6D13B5FFD8}"
+Get-ChildItem Cert:\CurrentUser\My, Cert:\CurrentUser\TrustedPeople,
+  Cert:\CurrentUser\Root, Cert:\LocalMachine\My,
+  Cert:\LocalMachine\TrustedPeople, Cert:\LocalMachine\Root |
+  Where-Object { $_.Subject -eq 'CN=Breyta' }
+```
+
+Every command must return nothing. Run the uninstall twice: the second run must
+succeed without a UAC prompt (no machine certificates left).
+
+## 9. Concurrency
 
 Select one `.docx` and trigger the command repeatedly (open the menu, invoke,
 repeat quickly). Expectations:
@@ -163,7 +224,7 @@ repeat quickly). Expectations:
 - No crash, no orphan `WINWORD.EXE`, no partially written PDF.
 - The DLL is never unloaded mid-conversion (no silent failures under load).
 
-## 9. Sign-off
+## 10. Sign-off
 
 | Area | Owner | Date | Result |
 |---|---|---|---|
@@ -175,6 +236,8 @@ repeat quickly). Expectations:
 | Explorer selection | | | |
 | UX and accessibility | | | |
 | Install/uninstall | | | |
+| Release bundle | | | |
+| Uninstall verification | | | |
 | Concurrency | | | |
 
 A release requires every row signed off on real Windows 11 hardware with

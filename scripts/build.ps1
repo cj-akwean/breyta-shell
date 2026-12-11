@@ -19,13 +19,51 @@
 
 .PARAMETER SkipSign
     Pack the MSIX without signing it (useful for inspecting output).
+
+.PARAMETER CertificateThumbprint
+    Sign with an existing certificate from CurrentUser\My (for example a
+    CA-issued code-signing certificate). The subject must match the manifest
+    publisher exactly.
+
+.PARAMETER PfxPath
+    Sign directly from a PFX file instead of a store certificate. Use
+    -PfxPassword (a SecureString) when the PFX is protected. The PFX is never
+    copied into the repository, dist\, or the release bundle.
+
+.PARAMETER PfxPassword
+    SecureString password for -PfxPath. Prefer:
+      -PfxPassword (Read-Host -AsSecureString)
+
+.PARAMETER TimestampUrl
+    RFC 3161 timestamp server, for example http://timestamp.digicert.com. Used
+    with /tr and /td SHA256. Defaults to DigiCert for CA/PFX builds and to no
+    timestamp for self-signed development builds.
+
+.PARAMETER NoTimestamp
+    Never timestamp, even for a CA/PFX build.
+
+.PARAMETER Bundle
+    After a successful signed build, run scripts\package-release.ps1 to produce
+    the self-contained BreytaShell-Release folder.
 #>
 [CmdletBinding()]
 param(
     [ValidateSet("Release", "Debug")]
     [string]$Configuration = "Release",
 
-    [switch]$SkipSign
+    [string]$CertificateThumbprint = "",
+
+    [string]$PfxPath = "",
+
+    [System.Security.SecureString]$PfxPassword,
+
+    [string]$TimestampUrl = "",
+
+    [switch]$NoTimestamp,
+
+    [switch]$SkipSign,
+
+    [switch]$Bundle
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,6 +81,7 @@ $packageDir = Join-Path $dist "package"
 $msixPath = Join-Path $dist "$packageName.msix"
 $certDir = Join-Path $root "certs"
 $cerPath = Join-Path $certDir "breyta-dev.cer"
+$defaultTimestampUrl = "http://timestamp.digicert.com"
 
 function Assert-WindowsX64 {
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
@@ -97,6 +136,99 @@ function Test-CertificateIsAuthority {
         Select-Object -First 1
 
     return ($null -ne $constraints) -and $constraints.CertificateAuthority
+}
+
+function ConvertTo-PlainText {
+    param([System.Security.SecureString]$Secure)
+
+    if ($null -eq $Secure) {
+        return ""
+    }
+    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Secure)
+    try {
+        return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+    }
+    finally {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+    }
+}
+
+function Test-CertificateIsSelfSigned {
+    param([System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate)
+
+    $subject = [Convert]::ToBase64String($Certificate.SubjectName.RawData)
+    $issuer = [Convert]::ToBase64String($Certificate.IssuerName.RawData)
+    return ($subject -eq $issuer)
+}
+
+function Get-ManifestPublisher {
+    [xml]$manifest = Get-Content -LiteralPath (Join-Path $root "AppxManifest.xml") -Raw
+    return [string]$manifest.Package.Identity.Publisher
+}
+
+function Get-SigningMaterial {
+    <#
+        Chooses one of three paths: explicit PFX, explicit thumbprint in
+        CurrentUser\My, or the existing zero-cost self-signed CN=Breyta flow.
+        Returns the certificate plus the PFX data signtool needs.
+    #>
+    if ((-not [string]::IsNullOrEmpty($CertificateThumbprint)) -and
+        (-not [string]::IsNullOrEmpty($PfxPath))) {
+        throw "Use either -CertificateThumbprint or -PfxPath, not both."
+    }
+
+    if (($null -ne $PfxPassword) -and [string]::IsNullOrEmpty($PfxPath)) {
+        throw "-PfxPassword requires -PfxPath."
+    }
+
+    if (-not [string]::IsNullOrEmpty($PfxPath)) {
+        if (-not (Test-Path -LiteralPath $PfxPath)) {
+            throw "PFX not found: $PfxPath"
+        }
+        $resolved = (Resolve-Path -LiteralPath $PfxPath).Path
+        $secure = $PfxPassword
+        if ($null -eq $secure) {
+            $secure = New-Object System.Security.SecureString
+        }
+        try {
+            $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+                $resolved,
+                $secure,
+                [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
+        }
+        catch {
+            throw "Could not open $resolved. Check -PfxPassword. Details: $($_.Exception.Message)"
+        }
+        return [pscustomobject]@{
+            Certificate = $certificate
+            PfxPath = $resolved
+            Password = (ConvertTo-PlainText -Secure $PfxPassword)
+        }
+    }
+
+    if (-not [string]::IsNullOrEmpty($CertificateThumbprint)) {
+        $certificate = Get-ChildItem Cert:\CurrentUser\My |
+            Where-Object { $_.Thumbprint -eq $CertificateThumbprint } |
+            Select-Object -First 1
+        if ($null -eq $certificate) {
+            throw "Certificate $CertificateThumbprint was not found in CurrentUser\My."
+        }
+        if (-not $certificate.HasPrivateKey) {
+            throw "Certificate $CertificateThumbprint has no private key. Import the PFX or use -PfxPath."
+        }
+        return [pscustomobject]@{
+            Certificate = $certificate
+            PfxPath = ""
+            Password = ""
+        }
+    }
+
+    $certificate = Get-OrCreateSigningCertificate -Subject $publisherSubject
+    return [pscustomobject]@{
+        Certificate = $certificate
+        PfxPath = ""
+        Password = ""
+    }
 }
 
 function Get-OrCreateSigningCertificate {
@@ -164,6 +296,10 @@ function Trust-Certificate {
 
 Assert-WindowsX64
 
+if ($Bundle -and $SkipSign) {
+    throw "-Bundle requires a signed package; remove -SkipSign."
+}
+
 $cargoArguments = @("build", "--target", $target)
 $cargoProfile = "debug"
 if ($Configuration -eq "Release") {
@@ -208,8 +344,31 @@ if (-not (Test-Path -LiteralPath $certDir)) {
     New-Item -ItemType Directory -Path $certDir -Force | Out-Null
 }
 
-$certificate = Get-OrCreateSigningCertificate -Subject $publisherSubject
-Trust-Certificate -Certificate $certificate
+$material = Get-SigningMaterial
+$certificate = $material.Certificate
+
+# Appx requires the package Publisher to equal the signing certificate subject
+# exactly. Fail here instead of with a cryptic Add-AppxPackage error.
+$expectedPublisher = Get-ManifestPublisher
+if ($certificate.Subject -ne $expectedPublisher) {
+    throw (("The signing certificate subject '{0}' does not match the manifest publisher '{1}'. " +
+            "Windows requires an exact match. Use a certificate with that subject, or update " +
+            "AppxManifest.xml and the package identity together.") -f $certificate.Subject, $expectedPublisher)
+}
+
+$selfSigned = Test-CertificateIsSelfSigned -Certificate $certificate
+
+if ($selfSigned) {
+    # Exports the public cert, then trusts it in CurrentUser\TrustedPeople and
+    # CurrentUser\Root so signtool verify can build a chain.
+    Trust-Certificate -Certificate $certificate
+}
+else {
+    # A CA-issued certificate already chains to a trusted root. Only export the
+    # public part; never import a CA certificate or its private key into a store.
+    Export-Certificate -Cert $certificate -FilePath $cerPath -Force | Out-Null
+    Write-Host "CA-issued signing certificate; skipping CurrentUser trust imports."
+}
 
 $makeAppx = Get-SdkTool -Name "makeappx.exe"
 Write-Host "Packing sparse MSIX (no payload; external content)..."
@@ -223,19 +382,57 @@ if ($SkipSign) {
 }
 else {
     $signTool = Get-SdkTool -Name "signtool.exe"
-    Write-Host "Signing package with the development certificate..."
-    & $signTool sign /fd SHA256 /sha1 $certificate.Thumbprint $msixPath
+
+    $timestamp = $TimestampUrl
+    if ($NoTimestamp) {
+        $timestamp = ""
+    }
+    elseif ([string]::IsNullOrEmpty($timestamp) -and -not $selfSigned) {
+        $timestamp = $defaultTimestampUrl
+    }
+
+    $signArguments = @("sign", "/fd", "SHA256")
+    if (-not [string]::IsNullOrEmpty($material.PfxPath)) {
+        $signArguments += @("/f", $material.PfxPath)
+        if (-not [string]::IsNullOrEmpty($material.Password)) {
+            # Appears briefly in the local command line; prefer -CertificateThumbprint
+            # with the certificate already imported when that matters.
+            $signArguments += @("/p", $material.Password)
+        }
+    }
+    else {
+        $signArguments += @("/sha1", $certificate.Thumbprint)
+    }
+
+    if (-not [string]::IsNullOrEmpty($timestamp)) {
+        $signArguments += @("/tr", $timestamp, "/td", "SHA256")
+        Write-Host "Signing package (RFC 3161 timestamp: $timestamp)..."
+    }
+    else {
+        Write-Host "Signing package (no timestamp)..."
+    }
+    $signArguments += $msixPath
+
+    & $signTool @signArguments
     if ($LASTEXITCODE -ne 0) {
         throw "SignTool failed with exit code $LASTEXITCODE."
     }
 
     & $signTool verify /pa $msixPath
     if ($LASTEXITCODE -ne 0) {
-        throw ("The produced package did not verify. The development certificate is in " +
-               "CurrentUser\My, TrustedPeople and Root; if the chain still fails, open " +
-               "certlm.msc, confirm CN=Breyta is in 'Trusted Root Certification " +
-               "Authorities', and run the build again.")
+        throw ("The produced package did not verify. For a self-signed build, confirm " +
+               "CN=Breyta is in CurrentUser\My, TrustedPeople and Root, then run the build " +
+               "again. For a CA-signed build, confirm the issuing root is trusted on this " +
+               "machine.")
     }
+}
+
+if ($Bundle) {
+    $bundler = Join-Path $PSScriptRoot "package-release.ps1"
+    if (-not (Test-Path -LiteralPath $bundler)) {
+        throw "Release bundler not found: $bundler"
+    }
+    & $bundler -MsixPath $msixPath -AppSource $appDir -CerPath $cerPath -Force
 }
 
 Write-Host ""
